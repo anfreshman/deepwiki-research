@@ -1,8 +1,9 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 import asyncio
 
 from backend.manager.repo_manager import repo_manager
 from backend.manager.websocket_connect_manager import ConnectionManager
+from backend.manager.agent import wiki_agent
 from backend.llm import llm_client
 from backend.models.repo_models import RepoInfo
 
@@ -73,8 +74,28 @@ async def get_or_update_repo(repo: RepoInfo):
 # 使用大语言模型分析repo，并且根据系统提示词生成wiki
 @app.post("/wiki/create")
 async def create_wiki(repo: RepoInfo):
-    """使用大语言模型分析repo所有内容，并"""
-    if repo_manager.repo_exists(repo.url):
-        return await repo_manager.update_repo(repo.url)
-    else:
-        return await repo_manager.clone_repo(repo.url)
+    """使用大语言模型分析repo所有内容，并生成wiki"""
+    try:
+        # 创建wiki生成任务
+        task_id = await wiki_agent.create_wiki_task(repo.url)
+        return {"status": "success", "task_id": task_id, "message": "Wiki生成任务已创建"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"创建wiki任务失败: {str(e)}")
+
+
+@app.get("/wiki/task/{task_id}/status")
+async def get_wiki_task_status(task_id: str):
+    """获取wiki生成任务状态"""
+    status = wiki_agent.get_task_status(task_id)
+    if not status:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return status
+
+
+@app.get("/wiki/task/{task_id}/result")
+async def get_wiki_task_result(task_id: str):
+    """获取wiki生成结果"""
+    result = wiki_agent.get_wiki_result(task_id)
+    if not result:
+        raise HTTPException(status_code=404, detail="任务不存在或未完成")
+    return result
